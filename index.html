@@ -32,12 +32,12 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 
   <div class="row">
     <label class="stat">Concurrency
-      <select id="conc" aria-label="Concurrency">
-        <option>4</option><option selected>8</option><option>16</option><option>24</option>
+      <select id="conc">
+        <option>4</option><option selected>8</option><option>16</option>
       </select>
     </label>
     <label class="stat">Delay ms
-      <input id="delay" type="number" min="0" step="50" value="150" style="width:90px">
+      <input id="delay" type="number" min="0" step="50" value="250" style="width:90px">
     </label>
   </div>
 
@@ -47,7 +47,7 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
   <div class="row">
     <button class="main" id="start">Start hunt</button>
     <button id="stop">Stop hunt</button>
-    <button id="clear" title="Clear saved results">Reset</button>
+    <button id="clear">Reset</button>
   </div>
 
   <h2>Free names you found</h2>
@@ -55,13 +55,7 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 </main>
 
 <script>
-/* ============ CONFIG — EDIT THIS ============ */
-const RELAYS = [
-  "https://YOUR-WORKER-NAME.workers.dev",
-  // add more workers on separate URLs here for more throughput
-];
-
-/* ============ STATE ============ */
+const DISCORD = "https://discord.com/api/v9/unique-username/username-attempt-unauthed";
 const $ = id => document.getElementById(id);
 const L = "abcdefghijklmnopqrstuvwxyz";
 const D = "0123456789";
@@ -77,10 +71,8 @@ const MODES = {
   "4 characters": "????",
   "3 characters": "???",
   "4 digits":     "####",
-  "5 digits":     "#####",
   "Sayable cvcv": "cvcv",
   "Semi @@_":     "@@@_",
-  "Semi @_@":     "@_@",
 };
 for (const m in MODES) $("mode").add(new Option(m, MODES[m]));
 
@@ -96,21 +88,14 @@ function persist() {
 }
 
 const pick = s => s[Math.floor(Math.random() * s.length)];
-
 const CHARSETS = { "@": L, "#": D, "?": C, "c": K, "v": V };
 function tokensFor(p) { return p === "cvcv" ? ["c", "v", "c", "v"] : [...p]; }
-function universeSize(t) {
-  let n = 1;
-  for (const x of t) { const s = CHARSETS[x]; if (s) n *= s.length; }
-  return n;
-}
+function universeSize(t) { let n = 1; for (const x of t) { const s = CHARSETS[x]; if (s) n *= s.length; } return n; }
 
 function buildEnumerator(pattern) {
   const tokens = tokensFor(pattern);
   const size = universeSize(tokens);
-  const MAX_ENUM = 2_000_000;
-
-  if (size <= MAX_ENUM) {
+  if (size <= 2_000_000) {
     const radices = tokens.map(t => CHARSETS[t] ? CHARSETS[t].length : 1);
     const gcd = (a, b) => b ? gcd(b, a % b) : a;
     let step = 1 + Math.floor(Math.random() * (size - 1 || 1));
@@ -118,12 +103,10 @@ function buildEnumerator(pattern) {
     const offset = Math.floor(Math.random() * size);
     let i = 0;
     return {
-      finite: true, total: size,
-      remaining: () => size - i,
+      finite: true, total: size, remaining: () => size - i,
       next() {
         if (i >= size) return null;
-        const idx = (offset + i * step) % size;
-        i++;
+        const idx = (offset + i * step) % size; i++;
         let rem = idx, out = "";
         for (let k = tokens.length - 1; k >= 0; k--) {
           const r = radices[k];
@@ -134,14 +117,12 @@ function buildEnumerator(pattern) {
       },
     };
   }
-
   return {
-    finite: false, total: size,
-    remaining: () => Infinity,
+    finite: false, total: size, remaining: () => Infinity,
     next() {
-      for (let tries = 0; tries < 50; tries++) {
+      for (let t = 0; t < 50; t++) {
         let out = "";
-        for (const t of tokens) out += CHARSETS[t] ? pick(CHARSETS[t]) : t;
+        for (const x of tokens) out += CHARSETS[x] ? pick(CHARSETS[x]) : x;
         if (!seen[out]) return out;
       }
       return null;
@@ -149,39 +130,12 @@ function buildEnumerator(pattern) {
   };
 }
 
-const valid = n =>
-  /^[a-z0-9_.]{2,32}$/.test(n) && !n.includes("..") &&
-  !n.startsWith(".") && !n.endsWith(".");
+const valid = n => /^[a-z0-9_.]{2,32}$/.test(n) && !n.includes("..") && !n.startsWith(".") && !n.endsWith(".");
 
-/* ============ RELAY ROTATION ============ */
-let relayCursor = 0;
-const relayCooldown = {};
-function nextRelay() {
-  const now = Date.now(), n = RELAYS.length;
-  for (let i = 0; i < n; i++) {
-    const r = RELAYS[(relayCursor + i) % n];
-    if (!relayCooldown[r] || relayCooldown[r] < now) {
-      relayCursor = (relayCursor + i + 1) % n;
-      return r;
-    }
-  }
-  return null;
-}
-function minCooldown() {
-  const now = Date.now();
-  let min = Infinity;
-  for (const r of RELAYS) {
-    const u = relayCooldown[r];
-    if (u && u > now) min = Math.min(min, u - now);
-  }
-  return min === Infinity ? 0 : min;
-}
-
-/* ============ HUNT ============ */
-let runId = 0;
-let enumerator = null;
+let runId = 0, enumerator = null;
 let stats = { checked: 0, free: 0, errors: 0, rateLimited: 0, lastError: "" };
 const pendingNames = [];
+let globalCooldownUntil = 0;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = t => { $("status").textContent = t; };
@@ -189,14 +143,9 @@ const say = t => { $("status").textContent = t; };
 function drawList() {
   const free = Object.keys(seen).filter(n => seen[n] === "free");
   const frag = document.createDocumentFragment();
-  for (const n of free) {
-    const li = document.createElement("li");
-    li.textContent = n;
-    frag.appendChild(li);
-  }
+  for (const n of free) { const li = document.createElement("li"); li.textContent = n; frag.appendChild(li); }
   $("list").replaceChildren(frag);
 }
-
 function updateStats() {
   const total = enumerator?.finite ? enumerator.total : null;
   const left = enumerator?.finite ? enumerator.remaining() : null;
@@ -208,24 +157,28 @@ function updateStats() {
 
 async function checkOne(name, myRun) {
   if (myRun !== runId) return;
-  const relay = nextRelay();
-  if (!relay) {
-    const w = minCooldown();
-    say(`All relays cooling down: ${Math.ceil(w / 1000)}s`);
-    await sleep(Math.min(w + 100, 2000));
+
+  if (Date.now() < globalCooldownUntil) {
+    const w = globalCooldownUntil - Date.now();
+    say(`Cooldown: ${Math.ceil(w / 1000)}s`);
+    await sleep(w + 50);
     pendingNames.push(name);
     return;
   }
 
   $("now").textContent = name;
   try {
-    const r = await fetch(`${relay}/?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+    const r = await fetch(DISCORD, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: name }),
+    });
     if (myRun !== runId) return;
 
     if (r.status === 429) {
       const d = await r.json().catch(() => ({}));
-      const wait = Number(d.wait || 5);
-      relayCooldown[relay] = Date.now() + (wait + 0.5) * 1000;
+      const wait = Number(d.retry_after || r.headers.get("Retry-After") || 5);
+      globalCooldownUntil = Date.now() + (wait + 1) * 1000;
       stats.rateLimited++;
       pendingNames.push(name);
       updateStats();
@@ -234,7 +187,7 @@ async function checkOne(name, myRun) {
 
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || typeof d.taken !== "boolean") {
-      throw new Error(`http ${r.status}` + (d?.error ? ` ${d.error}` : ""));
+      throw new Error(`http ${r.status}`);
     }
 
     if (!(name in seen)) {
@@ -251,9 +204,8 @@ async function checkOne(name, myRun) {
     stats.errors++;
     stats.lastError = String(e.message || e);
     updateStats();
-    say(`Error: ${stats.lastError} (${stats.errors})`);
     if (stats.errors >= 15) {
-      say(`Stopped: ${stats.lastError}. Check RELAYS and Worker SITE (https://synced.lat).`);
+      say(`Stopped: ${stats.lastError}`);
       stopHunt();
     }
   }
@@ -263,15 +215,9 @@ async function workerLoop(myRun, delayMs) {
   while (myRun === runId) {
     let name = pendingNames.shift();
     if (!name) name = enumerator?.next() ?? null;
-
     if (!name) {
-      if (enumerator?.finite && enumerator.remaining() === 0) {
-        say("Finished this set.");
-        stopHunt();
-        return;
-      }
-      await sleep(200);
-      continue;
+      if (enumerator?.finite && enumerator.remaining() === 0) { say("Finished this set."); stopHunt(); return; }
+      await sleep(200); continue;
     }
     if (name in seen || !valid(name)) continue;
 
@@ -280,24 +226,15 @@ async function workerLoop(myRun, delayMs) {
   }
 }
 
-function stopHunt() {
-  runId++;
-  say("Stopped.");
-  updateStats();
-}
+function stopHunt() { runId++; say("Stopped."); updateStats(); }
 
 function startHunt() {
   runId++;
   const myRun = runId;
-
-  if (!RELAYS.length || RELAYS.some(u => u.includes("YOUR-WORKER"))) {
-    say("Edit RELAYS in index.html — paste your real *.workers.dev URL(s) first.");
-    return;
-  }
-
   const pattern = ($("pattern").value.trim().toLowerCase()) || $("mode").value;
   enumerator = buildEnumerator(pattern);
   stats = { checked: 0, free: 0, errors: 0, rateLimited: 0, lastError: "" };
+  globalCooldownUntil = 0;
   pendingNames.length = 0;
   say("Hunting…");
   updateStats();
@@ -313,12 +250,9 @@ $("clear").onclick = () => {
   if (!confirm("Clear all saved results?")) return;
   seen = {};
   try { localStorage.removeItem("dnf_seen"); } catch {}
-  drawList();
-  updateStats();
+  drawList(); updateStats();
 };
-
-drawList();
-updateStats();
+drawList(); updateStats();
 </script>
 </body>
 </html>
