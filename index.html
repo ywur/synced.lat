@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discord name finder</title>
+<style>
+:root{--bg:#f1f0fb;--panel:#fff;--ink:#1c1740;--mute:#69648a;--line:#dcd9f0;--accent:#5b4be1;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#15122b;--panel:#201c3f;--ink:#f0eeff;--mute:#a39ec8;--line:#353060;--accent:#9d8fff;--on:#15122b;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:24px 16px;text-align:center}
+h1{font-size:1.2rem}p{color:var(--mute)}
+#now{font:700 clamp(2.5rem,12vw,5.5rem)/1.15 ui-monospace,monospace;overflow-wrap:anywhere;margin:18px 0}
+select,input,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;margin:4px;cursor:pointer}
+.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+:focus-visible{outline:3px solid var(--accent)}
+ul{list-style:none;padding:0;font:1.15rem ui-monospace,monospace;max-height:40vh;overflow:auto}
+li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-break:break-all}
+.row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center}
+.stat{font:13px ui-monospace,monospace;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Discord name finder</h1>
+  <p id="status" aria-live="polite">Pick a kind of name and start the hunt.</p>
+
+  <div class="row">
+    <select id="mode" aria-label="Kind of name"></select>
+    <input id="pattern" placeholder="Or a pattern: @@_@" aria-label="Pattern" spellcheck="false">
+  </div>
+
+  <div class="row">
+    <label class="stat">Concurrency
+      <select id="conc" aria-label="Concurrency">
+        <option>4</option><option selected>8</option><option>16</option><option>24</option>
+      </select>
+    </label>
+    <label class="stat">Delay ms
+      <input id="delay" type="number" min="0" step="50" value="150" style="width:90px">
+    </label>
+  </div>
+
+  <div id="now" aria-live="polite">ready</div>
+  <div class="stat" id="stats"></div>
+
+  <div class="row">
+    <button class="main" id="start">Start hunt</button>
+    <button id="stop">Stop hunt</button>
+    <button id="clear" title="Clear saved results">Reset</button>
+  </div>
+
+  <h2>Free names you found</h2>
+  <ul id="list"></ul>
+</main>
+
+<script>
+/* ============ CONFIG ============ */
+const RELAYS = [
+  "https://relay1.YOURNAME.workers.dev",
+  "https://relay2.YOURNAME.workers.dev",
+  "https://relay3.YOURNAME.workers.dev",
+  // "https://relay4.YOURNAME.workers.dev",
+];
+
+/* ============ STATE ============ */
+const $ = id => document.getElementById(id);
+const L = "abcdefghijklmnopqrstuvwxyz";
+const D = "0123456789";
+const C = L + D + "_.";
+const V = "aeiou";
+const K = L.replace(/[aeiou]/g, "");
+
+const MODES = {
+  "4 letters":    "@@@@",
+  "3 letters":    "@@@",
+  "2 letters":    "@@",
+  "5 letters":    "@@@@@",
+  "4 characters": "????",
+  "3 characters": "???",
+  "4 digits":     "####",
+  "5 digits":     "#####",
+  "Sayable cvcv": "cvcv",
+  "Semi @@_":     "@@@_",
+  "Semi @_@":     "@_@",
+};
+for (const m in MODES) $("mode").add(new Option(m, MODES[m]));
+
+let seen = {};
+try { seen = JSON.parse(localStorage.getItem("dnf_seen")) || {}; } catch {}
+let saveTimer = null;
+function persist() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try { localStorage.setItem("dnf_seen", JSON.stringify(seen)); } catch {}
+  }, 500);
+}
+
+/* ============ RANDOM HELPERS ============ */
+const pick = s => s[Math.floor(Math.random() * s.length)];
+
+/* ============ PATTERN ENUMERATION ============
+   Instead of random-only sampling, build the full product space for the
+   pattern (when small enough), shuffle it, and hand out names with a cursor.
+   For huge spaces (e.g. 5 letters = 11.8M), fall back to random with a
+   bloom-ish "recently tried" ring so we still never re-check a name.
+*/
+const CHARSETS = {
+  "@": L,        // 26
+  "#": D,        // 10
+  "?": C,        // 39
+  "c": K,        // 21
+  "v": V,        // 5
+};
+// literal chars pass through; `cvcv` is handled as c/v tokens
+function tokensFor(pattern) {
+  if (pattern === "cvcv") return ["c", "v", "c", "v"];
+  return [...pattern];
+}
+function universeSize(tokens) {
+  let n = 1;
+  for (const t of tokens) {
+    const set = CHARSETS[t];
+    if (set) n *= set.length;
+  }
+  return n;
+}
+function buildEnumerator(pattern) {
+  const tokens = tokensFor(pattern);
+  const size = universeSize(tokens);
+  const MAX_ENUM = 2_000_000; // above this, random mode
+
+  if (size <= MAX_ENUM) {
+    // Build mixed-radix indices, shuffle lazily via Fisher-Yates on the fly
+    // is overkill; instead map counter -> digits with a random offset/step
+    // that is coprime to size, giving a permutation without storing the array.
+    const radices = tokens.map(t => CHARSETS[t] ? CHARSETS[t].length : 1);
+    let step = 1 + Math.floor(Math.random() * (size - 1 || 1));
+    // ensure gcd(step, size) == 1 so we visit every index exactly once
+    const gcd = (a, b) => b ? gcd(b, a % b) : a;
+    if (size > 1) while (gcd(step, size) !== 1) step = (step + 1) % size || 1;
+    const offset = Math.floor(Math.random() * size);
+    let i = 0;
+
+    return {
+      finite: true,
+      total: size,
+      remaining: () => size - i,
+      next() {
+        if (i >= size) return null;
+        const idx = (offset + i * step) % size;
+        i++;
+        // mixed-radix decode
+        let rem = idx;
+        let out = "";
+        for (let k = tokens.length - 1; k >= 0; k--) {
+          const r = radices[k];
+          out = CHARSETS[tokens[k]]
+            ? CHARSETS[tokens[k]][rem % r] + out
+            : tokens[k] + out;
+          rem = Math.floor(rem / r);
+        }
+        return out;
+      },
+    };
+  }
+
+  // Huge space: random, but skip anything already seen.
+  return {
+    finite: false,
+    total: size,
+    remaining: () => Infinity,
+    next() {
+      for (let tries = 0; tries < 50; tries++) {
+        let out = "";
+        for (const t of tokens) out += CHARSETS[t] ? pick(CHARSETS[t]) : t;
+        if (!seen[out]) return out;
+      }
+      return null; // caller will retry / stop
+    },
+  };
+}
+
+/* ============ VALIDATION ============ */
+const valid = n =>
+  /^[a-z0-9_.]{2,32}$/.test(n) && !n.includes("..") &&
+  !n.startsWith(".") && !n.endsWith(".");
+
+/* ============ RELAY ROTATION ============ */
+let relayCursor = 0;
+const relayCooldown = {}; // relay -> until ms
+function nextRelay() {
+  const now = Date.now();
+  const n = RELAYS.length;
+  for (let i = 0; i < n; i++) {
+    const r = RELAYS[(relayCursor + i) % n];
+    if (!relayCooldown[r] || relayCooldown[r] < now) {
+      relayCursor = (relayCursor + i + 1) % n;
+      return r;
+    }
+  }
+  return null; // all cooling down
+}
+function minCooldown() {
+  const now = Date.now();
+  let min = Infinity;
+  for (const r of RELAYS) {
+    const u = relayCooldown[r];
+    if (u && u > now) min = Math.min(min, u - now);
+  }
+  return min === Infinity ? 0 : min;
+}
+
+/* ============ HUNT ENGINE ============ */
+let runId = 0;
+let enumerator = null;
+let stats = { checked: 0, free: 0, errors: 0, rateLimited: 0 };
+let activeWorkers = 0;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const say = t => { $("status").textContent = t; };
+
+function drawList() {
+  const free = Object.keys(seen).filter(n => seen[n] === "free");
+  const ul = $("list");
+  const frag = document.createDocumentFragment();
+  for (const n of free) {
+    const li = document.createElement("li");
+    li.textContent = n;
+    frag.appendChild(li);
+  }
+  ul.replaceChildren(frag);
+}
+
+function updateStats() {
+  const total = enumerator?.finite ? enumerator.total : null;
+  const left = enumerator?.finite ? enumerator.remaining() : null;
+  $("stats").textContent =
+    `checked ${stats.checked} · free ${stats.free} · rl ${stats.rateLimited} · err ${stats.errors}` +
+    (total ? ` · ${left}/${total} left` : "");
+}
+
+async function checkOne(name, myRun) {
+  if (myRun !== runId) return;
+  const relay = nextRelay();
+  if (!relay) {
+    const w = minCooldown();
+    say(`All relays cooling down: ${Math.ceil(w / 1000)}s`);
+    await sleep(Math.min(w + 100, 2000));
+    return;
+  }
+
+  $("now").textContent = name;
+  try {
+    const url = `${relay}/?name=${encodeURIComponent(name)}`;
+    const r = await fetch(url, { cache: "no-store" });
+    if (myRun !== runId) return;
+
+    if (r.status === 429) {
+      const d = await r.json().catch(() => ({}));
+      const wait = Number(d.wait || 5);
+      relayCooldown[relay] = Date.now() + (wait + 0.5) * 1000;
+      stats.rateLimited++;
+      // re-queue the name: don't mark it seen
+      pendingNames.push(name);
+      updateStats();
+      return;
+    }
+    if (!r.ok) throw new Error("http " + r.status);
+
+    const d = await r.json();
+    if (typeof d.taken !== "boolean") throw new Error("bad json");
+
+    if (!(name in seen)) {
+      seen[name] = d.taken ? "taken" : "free";
+      stats.checked++;
+      if (!d.taken) stats.free++;
+      persist();
+      if (!d.taken) drawList();
+      updateStats();
+      say(`${name} is ${seen[name]}.`);
+    }
+    stats.errors = 0;
+  } catch (e) {
+    stats.errors++;
+    updateStats();
+    if (stats.errors > 40) {
+      say("Too many errors — check RELAYS and Worker SITE config.");
+    }
+  }
+}
+
+const pendingNames = [];
+
+async function workerLoop(myRun, delayMs) {
+  activeWorkers++;
+  try {
+    while (myRun === runId) {
+      // 1) drain pending (re-queued after 429)
+      let name = pendingNames.shift();
+      if (!name) name = enumerator?.next() ?? null;
+
+      if (!name) {
+        if (enumerator?.finite && enumerator.remaining() === 0) {
+          say("Finished this set.");
+          stopHunt();
+          return;
+        }
+        // random mode exhausted a batch; pause briefly then continue
+        await sleep(200);
+        continue;
+      }
+
+      // skip already-known
+      if (name in seen) continue;
+      if (!valid(name)) continue;
+
+      await checkOne(name, myRun);
+      if (delayMs > 0) await sleep(delayMs + Math.random() * delayMs);
+    }
+  } finally {
+    activeWorkers--;
+  }
+}
+
+function stopHunt() {
+  runId++;
+  say("Stopped.");
+  updateStats();
+}
+
+function startHunt() {
+  runId++;
+  const myRun = runId;
+  const pattern = ($("pattern").value.trim().toLowerCase()) || $("mode").value;
+  enumerator = buildEnumerator(pattern);
+  stats = { checked: 0, free: 0, errors: 0, rateLimited: 0 };
+  pendingNames.length = 0;
+  say("Hunting…");
+  updateStats();
+
+  const conc = Math.max(1, Math.min(32, Number($("conc").value) || 8));
+  const delayMs = Math.max(0, Number($("delay").value) || 0);
+
+  for (let i = 0; i < conc; i++) {
+    workerLoop(myRun, delayMs).catch(err => console.error(err));
+  }
+}
+
+$("start").onclick = startHunt;
+$("stop").onclick = stopHunt;
+$("clear").onclick = () => {
+  if (!confirm("Clear all saved results?")) return;
+  seen = {};
+  try { localStorage.removeItem("dnf_seen"); } catch {}
+  drawList();
+  updateStats();
+};
+
+drawList();
+updateStats();
+</script>
+</body>
+</html>
