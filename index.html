@@ -31,31 +31,17 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
   </div>
 
   <div class="row">
-    <label class="stat">Concurrency
-      <select id="conc">
-        <option>8</option><option selected>16</option><option>32</option><option>64</option>
-      </select>
-    </label>
     <label class="stat">Delay ms
-      <input id="delay" type="number" min="0" step="25" value="50" style="width:90px">
-    </label>
-    <label class="stat">Relay mode
-      <select id="relayMode">
-        <option value="auto" selected>Auto (best speed)</option>
-        <option value="proxy">Proxy only</option>
-        <option value="direct">Direct only</option>
-      </select>
+      <input id="delay" type="number" min="4000" step="500" value="8000" style="width:100px">
     </label>
   </div>
 
   <div id="now" aria-live="polite">ready</div>
   <div class="stat" id="stats"></div>
-  <div class="stat" id="relayStats"></div>
 
   <div class="row">
     <button class="main" id="start">Start hunt</button>
     <button id="stop">Stop hunt</button>
-    <button id="probe">Re-probe relays</button>
     <button id="clear">Reset</button>
   </div>
 
@@ -65,95 +51,12 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 
 <script>
 /* ============================================================
-   Proxy / relay pool + Discord check — all client-side.
+   Single-path checker: browser -> your Worker -> Discord.
+   The Worker is the only egress. No CORS relays.
    ============================================================ */
-const DISCORD = "https://discord.com/api/v9/unique-username/username-attempt-unauthed";
+const RELAY = "https://YOUR-WORKER.workers.dev";   // <-- change this to your deployed Worker URL
+const DISCORD_CHECK_TIMEOUT = 10000;               // per-request hard timeout
 
-// CORS relays that forward a URL. Each gets a distinct egress IP.
-// {url: fn(encodedTarget) => fullUrl, name}
-const PROXIES = [
-  { name: "direct",        fn: null },
-  { name: "allorigins",    fn: u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
-  { name: "codetabs",      fn: u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}` },
-  { name: "corsproxy.io",  fn: u => `https://corsproxy.io/?url=${encodeURIComponent(u)}` },
-  { name: "cors.eu.org",   fn: u => `https://cors.eu.org/${u}` },
-  { name: "cors.lol",      fn: u => `https://api.cors.lol/?url=${encodeURIComponent(u)}` },
-  { name: "thingproxy",    fn: u => `https://thingproxy.freeboard.io/fetch/${u}` },
-  { name: "yacdn",         fn: u => `https://yacdn.org/proxy/${u}` },
-  { name: "cors.sh",       fn: u => `https://proxy.cors.sh/${u}` },
-  { name: "whateverorigin",fn: u => `https://www.whateverorigin.org/get?url=${encodeURIComponent(u)}` },
-  { name: "crossorigin",   fn: u => `https://crossorigin.me/${u}` },
-  { name: "jsonp.afeld",   fn: u => `https://jsonp.afeld.me/?url=${encodeURIComponent(u)}` },
-  { name: "corsproxy.org", fn: u => `https://corsproxy.org/?${encodeURIComponent(u)}` },
-  { name: "cors.bridged.cc",fn: u => `https://cors.bridged.cc/${u}` },
-  { name: "test.cors.workers.dev", fn: u => `https://test.cors.workers.dev/?${u}` },
-  { name: "cors.isomorphic-git.org", fn: u => `https://cors.isomorphic-git.org/${u}` },
-];
-
-// optional: pull an extra list of relays from a community JSON if reachable
-const EXTRA_RELAY_SOURCES = [
-  // e.g. a URL returning ["https://relay1", ...] — left empty by default
-];
-
-/* ---------------- relay health state ---------------- */
-const relayState = PROXIES.map(p => ({
-  ...p,
-  ok: 0, fail: 0, rl: 0, cooldownUntil: 0, alive: p.name === "direct", latency: 9999,
-}));
-
-function aliveRelays() {
-  const now = Date.now();
-  return relayState.filter(r => r.alive && r.cooldownUntil < now);
-}
-function pickRelay(mode) {
-  let pool = aliveRelays();
-  if (mode === "direct") pool = pool.filter(r => r.name === "direct");
-  else if (mode === "proxy") pool = pool.filter(r => r.name !== "direct");
-  if (!pool.length) return null;
-  // prefer low-latency, penalize recent fails
-  pool.sort((a, b) => (a.latency + a.fail * 500) - (b.latency + b.fail * 500));
-  // random among top 3 for spread
-  const top = pool.slice(0, Math.min(3, pool.length));
-  return top[Math.floor(Math.random() * top.length)];
-}
-
-/* ---------------- probe relays at startup ---------------- */
-async function probeRelays() {
-  say("Probing relays…");
-  await Promise.all(relayState.map(async r => {
-    const t0 = performance.now();
-    try {
-      const target = DISCORD;
-      const url = r.fn ? r.fn(target) : target;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "probe" + Math.floor(Math.random() * 1e9) }),
-        signal: AbortSignal.timeout(4000),
-      });
-      const text = await res.text();
-      // Some relays wrap in {"contents": "..."} or similar; detect "taken"
-      const ok = /"taken"\s*:\s*(true|false)/.test(text);
-      r.latency = performance.now() - t0;
-      r.alive = ok;
-      if (ok) r.ok++; else r.fail++;
-    } catch {
-      r.alive = false; r.fail++;
-    }
-  }));
-  renderRelayStats();
-  const n = relayState.filter(r => r.alive).length;
-  say(`${n} / ${relayState.length} relays alive.`);
-}
-function renderRelayStats() {
-  const parts = relayState
-    .filter(r => r.alive)
-    .sort((a, b) => a.latency - b.latency)
-    .map(r => `${r.name}${r.rl ? `(rl${r.rl})` : ""} ${Math.round(r.latency)}ms`);
-  $("relayStats").textContent = parts.length ? "live: " + parts.join(" · ") : "no live relays";
-}
-
-/* ---------------- state / pattern enumeration ---------------- */
 const $ = id => document.getElementById(id);
 const L = "abcdefghijklmnopqrstuvwxyz";
 const D = "0123456789";
@@ -247,91 +150,70 @@ function drawList() {
   $("list").replaceChildren(frag);
 }
 function updateStats() {
-  const total = enumerator?.finite ? enumerator.total : null;
-  const left = enumerator?.finite ? enumerator.remaining() : null;
-  const alive = relayState.filter(r => r.alive).length;
   $("stats").textContent =
-    `checked ${stats.checked} · free ${stats.free} · rl ${stats.rateLimited} · err ${stats.errors} · relays ${alive}/${relayState.length}` +
-    (stats.lastError ? ` · last: ${stats.lastError}` : "") +
-    (total ? ` · ${left}/${total} left` : "");
+    `checked ${stats.checked} · free ${stats.free} · rl ${stats.rateLimited} · err ${stats.errors}` +
+    (stats.lastError ? ` · last: ${stats.lastError}` : "");
 }
 
-async function checkOne(name, myRun, mode) {
+async function checkOne(name, myRun) {
   if (myRun !== runId) return;
-  const relay = pickRelay(mode);
-  if (!relay) {
-    // all cooling down — wait for earliest
-    const now = Date.now();
-    const next = relayState.filter(r => r.alive).map(r => r.cooldownUntil).filter(t => t > now);
-    const wait = next.length ? Math.min(...next) - now : 1000;
-    say(`All relays cooling down: ${Math.ceil(wait / 1000)}s`);
-    await sleep(Math.min(wait + 50, 5000));
-    pendingNames.push(name);
-    return;
-  }
-
   $("now").textContent = name;
-  const target = DISCORD;
-  const url = relay.fn ? relay.fn(target) : target;
-  const t0 = performance.now();
-
+  const url = `${RELAY}/?name=${encodeURIComponent(name)}`;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), DISCORD_CHECK_TIMEOUT);
   try {
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: name }),
-      signal: AbortSignal.timeout(6000),
-    });
+    const r = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(t);
     if (myRun !== runId) return;
 
-    const text = await r.text();
-    relay.latency = Math.min(relay.latency, performance.now() - t0);
-
     if (r.status === 429) {
-      let wait = 5;
-      try { const d = JSON.parse(text); wait = Number(d.retry_after || wait); } catch {}
-      relay.rl++;
-      relay.cooldownUntil = Date.now() + (wait + 1) * 1000;
+      let wait = 10;
+      try { const d = await r.json(); wait = Number(d.wait || wait); } catch {}
       stats.rateLimited++;
       pendingNames.push(name);
       updateStats();
+      say(`Discord cooldown: waiting ${Math.ceil(wait)}s`);
+      await sleep(Math.min(wait * 1000 + 500, 120000));
       return;
     }
 
-    // Extract {"taken":bool} whether raw or wrapped
-    let m = text.match(/\{\s*"taken"\s*:\s*(true|false)/);
-    let taken = null;
-    if (m) taken = m[1] === "true";
-    else {
-      try { const d = JSON.parse(text); if (typeof d.taken === "boolean") taken = d.taken; } catch {}
+    if (!r.ok) {
+      stats.errors++;
+      stats.lastError = `http ${r.status}`;
+      updateStats();
+      pendingNames.push(name);
+      return;
     }
 
-    if (taken === null) throw new Error(`relay ${relay.name} bad response`);
+    const d = await r.json();
+    if (typeof d.taken !== "boolean") {
+      stats.errors++;
+      stats.lastError = "bad shape";
+      updateStats();
+      pendingNames.push(name);
+      return;
+    }
 
-    relay.ok++;
     if (!(name in seen)) {
-      seen[name] = taken ? "taken" : "free";
+      seen[name] = d.taken ? "taken" : "free";
       stats.checked++;
-      if (!taken) { stats.free++; drawList(); }
+      if (!d.taken) { stats.free++; drawList(); }
       persist();
       updateStats();
-      say(`${name} is ${seen[name]} (${relay.name}).`);
+      say(`${name} is ${seen[name]}.`);
     }
     stats.errors = 0;
     stats.lastError = "";
-    renderRelayStats();
   } catch (e) {
-    relay.fail++;
-    if (relay.fail >= 3) relay.alive = false;
+    clearTimeout(t);
     stats.errors++;
     stats.lastError = String(e.message || e);
     updateStats();
-    renderRelayStats();
     pendingNames.push(name);
   }
 }
 
-async function workerLoop(myRun, delayMs, mode) {
+async function workerLoop(myRun, delayMs) {
   while (myRun === runId) {
     let name = pendingNames.shift();
     if (!name) name = enumerator?.next() ?? null;
@@ -341,8 +223,8 @@ async function workerLoop(myRun, delayMs, mode) {
     }
     if (name in seen || !valid(name)) continue;
 
-    await checkOne(name, myRun, mode);
-    if (delayMs > 0) await sleep(delayMs + Math.random() * delayMs);
+    await checkOne(name, myRun);
+    if (delayMs > 0) await sleep(delayMs + Math.random() * (delayMs * 0.25));
   }
 }
 
@@ -358,15 +240,12 @@ function startHunt() {
   say("Hunting…");
   updateStats();
 
-  const conc = Math.max(1, Math.min(64, Number($("conc").value) || 16));
-  const delayMs = Math.max(0, Number($("delay").value) || 0);
-  const mode = $("relayMode").value;
-  for (let i = 0; i < conc; i++) workerLoop(myRun, delayMs, mode);
+  const delayMs = Math.max(4000, Number($("delay").value) || 8000);
+  workerLoop(myRun, delayMs);
 }
 
 $("start").onclick = startHunt;
 $("stop").onclick = stopHunt;
-$("probe").onclick = probeRelays;
 $("clear").onclick = () => {
   if (!confirm("Clear all saved results?")) return;
   seen = {};
@@ -375,7 +254,6 @@ $("clear").onclick = () => {
 };
 
 drawList(); updateStats();
-probeRelays();
 </script>
 </body>
 </html>
