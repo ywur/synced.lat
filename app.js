@@ -91,7 +91,7 @@ $('auth').onsubmit=run(async e=>{
   if(e.submitter.value==='signup'){
     if(!username)throw new Error('Pick a username.');
     const res=await db.auth.signUp({email,password,options:{data:{username}}});
-    if(res.error)throw new Error('Could not create the account. That username or email may be taken.');
+    if(res.error)throw new Error('Could not create the account: '+res.error.message);
     if(!res.data.session)throw new Error('Check your email to confirm, then log in.');
   }else ok(await db.auth.signInWithPassword({email,password}));
   e.target.reset();await route();
