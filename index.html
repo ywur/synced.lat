@@ -32,7 +32,7 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 
   <div class="row">
     <label class="stat">Delay ms
-      <input id="delay" type="number" min="4000" step="500" value="8000" style="width:100px">
+      <input id="delay" type="number" min="2000" step="500" value="4000" style="width:100px">
     </label>
   </div>
 
@@ -50,12 +50,7 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 </main>
 
 <script>
-/* ============================================================
-   Single-path checker: browser -> your Worker -> Discord.
-   The Worker is the only egress. No CORS relays.
-   ============================================================ */
-const RELAY = "https://YOUR-WORKER.workers.dev";   // <-- change this to your deployed Worker URL
-const DISCORD_CHECK_TIMEOUT = 10000;               // per-request hard timeout
+const DISCORD = "https://discord.com/api/v9/unique-username/username-attempt-unauthed";
 
 const $ = id => document.getElementById(id);
 const L = "abcdefghijklmnopqrstuvwxyz";
@@ -135,7 +130,6 @@ function buildEnumerator(pattern) {
 
 const valid = n => /^[a-z0-9_.]{2,32}$/.test(n) && !n.includes("..") && !n.startsWith(".") && !n.endsWith(".");
 
-/* ---------------- hunt engine ---------------- */
 let runId = 0, enumerator = null;
 let stats = { checked: 0, free: 0, errors: 0, rateLimited: 0, lastError: "" };
 const pendingNames = [];
@@ -158,17 +152,20 @@ function updateStats() {
 async function checkOne(name, myRun) {
   if (myRun !== runId) return;
   $("now").textContent = name;
-  const url = `${RELAY}/?name=${encodeURIComponent(name)}`;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), DISCORD_CHECK_TIMEOUT);
+
   try {
-    const r = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(t);
+    const r = await fetch(DISCORD, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: name }),
+      signal: AbortSignal.timeout(10000),
+    });
+
     if (myRun !== runId) return;
 
     if (r.status === 429) {
       let wait = 10;
-      try { const d = await r.json(); wait = Number(d.wait || wait); } catch {}
+      try { const d = await r.json(); wait = Number(d.retry_after || wait); } catch {}
       stats.rateLimited++;
       pendingNames.push(name);
       updateStats();
@@ -205,7 +202,6 @@ async function checkOne(name, myRun) {
     stats.errors = 0;
     stats.lastError = "";
   } catch (e) {
-    clearTimeout(t);
     stats.errors++;
     stats.lastError = String(e.message || e);
     updateStats();
@@ -240,7 +236,7 @@ function startHunt() {
   say("Hunting…");
   updateStats();
 
-  const delayMs = Math.max(4000, Number($("delay").value) || 8000);
+  const delayMs = Math.max(2000, Number($("delay").value) || 4000);
   workerLoop(myRun, delayMs);
 }
 
