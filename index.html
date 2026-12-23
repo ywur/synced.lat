@@ -8,13 +8,13 @@
 :root{--bg:#f1f0fb;--panel:#fff;--ink:#1c1740;--mute:#69648a;--line:#dcd9f0;--accent:#5b4be1;--on:#fff;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#15122b;--panel:#201c3f;--ink:#f0eeff;--mute:#a39ec8;--line:#353060;--accent:#9d8fff;--on:#15122b;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{max-width:680px;margin:auto;padding:24px 16px;text-align:center}
+main{max-width:700px;margin:auto;padding:24px 16px;text-align:center}
 h1{font-size:1.2rem}p{color:var(--mute)}
 #now{font:700 clamp(2.5rem,12vw,5.5rem)/1.15 ui-monospace,monospace;overflow-wrap:anywhere;margin:18px 0}
 select,input,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;margin:4px;cursor:pointer}
 .main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 :focus-visible{outline:3px solid var(--accent)}
-ul{list-style:none;padding:0;font:1.15rem ui-monospace,monospace;max-height:40vh;overflow:auto}
+ul{list-style:none;padding:0;font:1.15rem ui-monospace,monospace;max-height:38vh;overflow:auto}
 li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-break:break-all}
 .row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center}
 .stat{font:13px ui-monospace,monospace;color:var(--mute)}
@@ -33,20 +33,29 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
   <div class="row">
     <label class="stat">Concurrency
       <select id="conc">
-        <option>4</option><option selected>8</option><option>16</option>
+        <option>8</option><option selected>16</option><option>32</option><option>64</option>
       </select>
     </label>
     <label class="stat">Delay ms
-      <input id="delay" type="number" min="0" step="50" value="250" style="width:90px">
+      <input id="delay" type="number" min="0" step="25" value="50" style="width:90px">
+    </label>
+    <label class="stat">Relay mode
+      <select id="relayMode">
+        <option value="auto" selected>Auto (best speed)</option>
+        <option value="proxy">Proxy only</option>
+        <option value="direct">Direct only</option>
+      </select>
     </label>
   </div>
 
   <div id="now" aria-live="polite">ready</div>
   <div class="stat" id="stats"></div>
+  <div class="stat" id="relayStats"></div>
 
   <div class="row">
     <button class="main" id="start">Start hunt</button>
     <button id="stop">Stop hunt</button>
+    <button id="probe">Re-probe relays</button>
     <button id="clear">Reset</button>
   </div>
 
@@ -55,7 +64,96 @@ li{background:var(--panel);border-radius:10px;padding:8px;margin:6px 0;word-brea
 </main>
 
 <script>
+/* ============================================================
+   Proxy / relay pool + Discord check — all client-side.
+   ============================================================ */
 const DISCORD = "https://discord.com/api/v9/unique-username/username-attempt-unauthed";
+
+// CORS relays that forward a URL. Each gets a distinct egress IP.
+// {url: fn(encodedTarget) => fullUrl, name}
+const PROXIES = [
+  { name: "direct",        fn: null },
+  { name: "allorigins",    fn: u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
+  { name: "codetabs",      fn: u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}` },
+  { name: "corsproxy.io",  fn: u => `https://corsproxy.io/?url=${encodeURIComponent(u)}` },
+  { name: "cors.eu.org",   fn: u => `https://cors.eu.org/${u}` },
+  { name: "cors.lol",      fn: u => `https://api.cors.lol/?url=${encodeURIComponent(u)}` },
+  { name: "thingproxy",    fn: u => `https://thingproxy.freeboard.io/fetch/${u}` },
+  { name: "yacdn",         fn: u => `https://yacdn.org/proxy/${u}` },
+  { name: "cors.sh",       fn: u => `https://proxy.cors.sh/${u}` },
+  { name: "whateverorigin",fn: u => `https://www.whateverorigin.org/get?url=${encodeURIComponent(u)}` },
+  { name: "crossorigin",   fn: u => `https://crossorigin.me/${u}` },
+  { name: "jsonp.afeld",   fn: u => `https://jsonp.afeld.me/?url=${encodeURIComponent(u)}` },
+  { name: "corsproxy.org", fn: u => `https://corsproxy.org/?${encodeURIComponent(u)}` },
+  { name: "cors.bridged.cc",fn: u => `https://cors.bridged.cc/${u}` },
+  { name: "test.cors.workers.dev", fn: u => `https://test.cors.workers.dev/?${u}` },
+  { name: "cors.isomorphic-git.org", fn: u => `https://cors.isomorphic-git.org/${u}` },
+];
+
+// optional: pull an extra list of relays from a community JSON if reachable
+const EXTRA_RELAY_SOURCES = [
+  // e.g. a URL returning ["https://relay1", ...] — left empty by default
+];
+
+/* ---------------- relay health state ---------------- */
+const relayState = PROXIES.map(p => ({
+  ...p,
+  ok: 0, fail: 0, rl: 0, cooldownUntil: 0, alive: p.name === "direct", latency: 9999,
+}));
+
+function aliveRelays() {
+  const now = Date.now();
+  return relayState.filter(r => r.alive && r.cooldownUntil < now);
+}
+function pickRelay(mode) {
+  let pool = aliveRelays();
+  if (mode === "direct") pool = pool.filter(r => r.name === "direct");
+  else if (mode === "proxy") pool = pool.filter(r => r.name !== "direct");
+  if (!pool.length) return null;
+  // prefer low-latency, penalize recent fails
+  pool.sort((a, b) => (a.latency + a.fail * 500) - (b.latency + b.fail * 500));
+  // random among top 3 for spread
+  const top = pool.slice(0, Math.min(3, pool.length));
+  return top[Math.floor(Math.random() * top.length)];
+}
+
+/* ---------------- probe relays at startup ---------------- */
+async function probeRelays() {
+  say("Probing relays…");
+  await Promise.all(relayState.map(async r => {
+    const t0 = performance.now();
+    try {
+      const target = DISCORD;
+      const url = r.fn ? r.fn(target) : target;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "probe" + Math.floor(Math.random() * 1e9) }),
+        signal: AbortSignal.timeout(4000),
+      });
+      const text = await res.text();
+      // Some relays wrap in {"contents": "..."} or similar; detect "taken"
+      const ok = /"taken"\s*:\s*(true|false)/.test(text);
+      r.latency = performance.now() - t0;
+      r.alive = ok;
+      if (ok) r.ok++; else r.fail++;
+    } catch {
+      r.alive = false; r.fail++;
+    }
+  }));
+  renderRelayStats();
+  const n = relayState.filter(r => r.alive).length;
+  say(`${n} / ${relayState.length} relays alive.`);
+}
+function renderRelayStats() {
+  const parts = relayState
+    .filter(r => r.alive)
+    .sort((a, b) => a.latency - b.latency)
+    .map(r => `${r.name}${r.rl ? `(rl${r.rl})` : ""} ${Math.round(r.latency)}ms`);
+  $("relayStats").textContent = parts.length ? "live: " + parts.join(" · ") : "no live relays";
+}
+
+/* ---------------- state / pattern enumeration ---------------- */
 const $ = id => document.getElementById(id);
 const L = "abcdefghijklmnopqrstuvwxyz";
 const D = "0123456789";
@@ -71,8 +169,10 @@ const MODES = {
   "4 characters": "????",
   "3 characters": "???",
   "4 digits":     "####",
+  "5 digits":     "#####",
   "Sayable cvcv": "cvcv",
   "Semi @@_":     "@@@_",
+  "Semi @_@":     "@_@",
 };
 for (const m in MODES) $("mode").add(new Option(m, MODES[m]));
 
@@ -132,10 +232,10 @@ function buildEnumerator(pattern) {
 
 const valid = n => /^[a-z0-9_.]{2,32}$/.test(n) && !n.includes("..") && !n.startsWith(".") && !n.endsWith(".");
 
+/* ---------------- hunt engine ---------------- */
 let runId = 0, enumerator = null;
 let stats = { checked: 0, free: 0, errors: 0, rateLimited: 0, lastError: "" };
 const pendingNames = [];
-let globalCooldownUntil = 0;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = t => { $("status").textContent = t; };
@@ -149,79 +249,99 @@ function drawList() {
 function updateStats() {
   const total = enumerator?.finite ? enumerator.total : null;
   const left = enumerator?.finite ? enumerator.remaining() : null;
+  const alive = relayState.filter(r => r.alive).length;
   $("stats").textContent =
-    `checked ${stats.checked} · free ${stats.free} · rl ${stats.rateLimited} · err ${stats.errors}` +
+    `checked ${stats.checked} · free ${stats.free} · rl ${stats.rateLimited} · err ${stats.errors} · relays ${alive}/${relayState.length}` +
     (stats.lastError ? ` · last: ${stats.lastError}` : "") +
     (total ? ` · ${left}/${total} left` : "");
 }
 
-async function checkOne(name, myRun) {
+async function checkOne(name, myRun, mode) {
   if (myRun !== runId) return;
-
-  if (Date.now() < globalCooldownUntil) {
-    const w = globalCooldownUntil - Date.now();
-    say(`Cooldown: ${Math.ceil(w / 1000)}s`);
-    await sleep(w + 50);
+  const relay = pickRelay(mode);
+  if (!relay) {
+    // all cooling down — wait for earliest
+    const now = Date.now();
+    const next = relayState.filter(r => r.alive).map(r => r.cooldownUntil).filter(t => t > now);
+    const wait = next.length ? Math.min(...next) - now : 1000;
+    say(`All relays cooling down: ${Math.ceil(wait / 1000)}s`);
+    await sleep(Math.min(wait + 50, 5000));
     pendingNames.push(name);
     return;
   }
 
   $("now").textContent = name;
+  const target = DISCORD;
+  const url = relay.fn ? relay.fn(target) : target;
+  const t0 = performance.now();
+
   try {
-    const r = await fetch(DISCORD, {
+    const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: name }),
+      signal: AbortSignal.timeout(6000),
     });
     if (myRun !== runId) return;
 
+    const text = await r.text();
+    relay.latency = Math.min(relay.latency, performance.now() - t0);
+
     if (r.status === 429) {
-      const d = await r.json().catch(() => ({}));
-      const wait = Number(d.retry_after || r.headers.get("Retry-After") || 5);
-      globalCooldownUntil = Date.now() + (wait + 1) * 1000;
+      let wait = 5;
+      try { const d = JSON.parse(text); wait = Number(d.retry_after || wait); } catch {}
+      relay.rl++;
+      relay.cooldownUntil = Date.now() + (wait + 1) * 1000;
       stats.rateLimited++;
       pendingNames.push(name);
       updateStats();
       return;
     }
 
-    const d = await r.json().catch(() => null);
-    if (!r.ok || !d || typeof d.taken !== "boolean") {
-      throw new Error(`http ${r.status}`);
+    // Extract {"taken":bool} whether raw or wrapped
+    let m = text.match(/\{\s*"taken"\s*:\s*(true|false)/);
+    let taken = null;
+    if (m) taken = m[1] === "true";
+    else {
+      try { const d = JSON.parse(text); if (typeof d.taken === "boolean") taken = d.taken; } catch {}
     }
 
+    if (taken === null) throw new Error(`relay ${relay.name} bad response`);
+
+    relay.ok++;
     if (!(name in seen)) {
-      seen[name] = d.taken ? "taken" : "free";
+      seen[name] = taken ? "taken" : "free";
       stats.checked++;
-      if (!d.taken) { stats.free++; drawList(); }
+      if (!taken) { stats.free++; drawList(); }
       persist();
       updateStats();
-      say(`${name} is ${seen[name]}.`);
+      say(`${name} is ${seen[name]} (${relay.name}).`);
     }
     stats.errors = 0;
     stats.lastError = "";
+    renderRelayStats();
   } catch (e) {
+    relay.fail++;
+    if (relay.fail >= 3) relay.alive = false;
     stats.errors++;
     stats.lastError = String(e.message || e);
     updateStats();
-    if (stats.errors >= 15) {
-      say(`Stopped: ${stats.lastError}`);
-      stopHunt();
-    }
+    renderRelayStats();
+    pendingNames.push(name);
   }
 }
 
-async function workerLoop(myRun, delayMs) {
+async function workerLoop(myRun, delayMs, mode) {
   while (myRun === runId) {
     let name = pendingNames.shift();
     if (!name) name = enumerator?.next() ?? null;
     if (!name) {
       if (enumerator?.finite && enumerator.remaining() === 0) { say("Finished this set."); stopHunt(); return; }
-      await sleep(200); continue;
+      await sleep(100); continue;
     }
     if (name in seen || !valid(name)) continue;
 
-    await checkOne(name, myRun);
+    await checkOne(name, myRun, mode);
     if (delayMs > 0) await sleep(delayMs + Math.random() * delayMs);
   }
 }
@@ -234,25 +354,28 @@ function startHunt() {
   const pattern = ($("pattern").value.trim().toLowerCase()) || $("mode").value;
   enumerator = buildEnumerator(pattern);
   stats = { checked: 0, free: 0, errors: 0, rateLimited: 0, lastError: "" };
-  globalCooldownUntil = 0;
   pendingNames.length = 0;
   say("Hunting…");
   updateStats();
 
-  const conc = Math.max(1, Math.min(32, Number($("conc").value) || 8));
+  const conc = Math.max(1, Math.min(64, Number($("conc").value) || 16));
   const delayMs = Math.max(0, Number($("delay").value) || 0);
-  for (let i = 0; i < conc; i++) workerLoop(myRun, delayMs);
+  const mode = $("relayMode").value;
+  for (let i = 0; i < conc; i++) workerLoop(myRun, delayMs, mode);
 }
 
 $("start").onclick = startHunt;
 $("stop").onclick = stopHunt;
+$("probe").onclick = probeRelays;
 $("clear").onclick = () => {
   if (!confirm("Clear all saved results?")) return;
   seen = {};
   try { localStorage.removeItem("dnf_seen"); } catch {}
   drawList(); updateStats();
 };
+
 drawList(); updateStats();
+probeRelays();
 </script>
 </body>
 </html>
