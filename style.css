@@ -1,0 +1,27 @@
+:root{color-scheme:dark;--bg:#313338;--side:#2b2d31;--card:#111214;--in:#1e1f22;--text:#f2f3f5;--dim:#a5a9b1;--blue:#5865f2}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+input,textarea,button{font:inherit;color:inherit;background:var(--in);border:1px solid #404249;border-radius:8px;padding:10px 12px}
+button{cursor:pointer;transition:background .2s,transform .15s}button:hover{background:#404249}button:active{transform:scale(.97)}.main,.main:hover{background:var(--blue);border-color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue)}
+.box,form,label,#enroll{display:grid;gap:10px}.box{max-width:360px;margin:12vh auto;padding:28px;background:var(--side);border-radius:12px;animation:pop .3s}
+#app{display:grid;grid-template-columns:260px 1fr;height:100vh}
+aside{background:var(--side);display:flex;flex-direction:column;gap:8px;padding:12px;min-height:0}
+nav{flex:1;overflow:auto}h3{font-size:13px;color:var(--dim);margin:14px 6px 6px}
+.row{display:flex;gap:10px;align-items:center;padding:6px;border-radius:8px;color:inherit;text-decoration:none;transition:background .15s}.row:hover{background:#383a40}.row.off{opacity:.55}
+.row small{display:block;color:var(--dim)}.row>div{min-width:0;overflow-wrap:anywhere}
+.av{position:relative;width:38px;height:38px;flex:none;border-radius:50%;background:var(--blue) center/cover;display:grid;place-items:center;font-weight:700}
+.av::after{content:"";position:absolute;right:-2px;bottom:-2px;width:14px;height:14px;border-radius:50%;background:#80848e;border:3px solid var(--side)}.on .av::after{background:#23a55a}
+main{overflow:auto;padding:28px}
+.card{max-width:560px;margin:auto;background:var(--card);border-radius:14px;overflow:hidden;animation:pop .3s}
+.banner{aspect-ratio:3/1;background:center/cover}
+.card .body{padding:0 20px 20px;overflow-wrap:anywhere}
+.card .av{width:96px;height:96px;font-size:36px;margin-top:-48px;border:6px solid var(--card)}.card .av::after{width:24px;height:24px;border:5px solid var(--card);right:-4px;bottom:-4px}
+.card h2{margin:10px 0 0}.dim{color:var(--dim);margin:2px 0}
+.info{background:var(--side);border-radius:10px;padding:14px;margin-top:14px;white-space:pre-wrap}
+dialog{background:var(--side);color:var(--text);border:0;border-radius:12px;width:min(420px,94vw)}dialog[open]{animation:pop .25s}dialog::backdrop{background:#000a}
+dialog>button{width:100%;margin-top:8px}#qr{background:#fff;padding:6px;justify-self:center}#secret{overflow-wrap:anywhere}
+#msg{position:fixed;top:10px;left:50%;translate:-50%;z-index:5;background:#da373c;padding:8px 14px;border-radius:8px;margin:0}#msg:empty{display:none}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.98)}}
+@media(max-width:640px){#app{grid-template-columns:1fr;height:auto}main{order:-1;padding:12px}nav{max-height:50vh}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
