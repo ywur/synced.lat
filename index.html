@@ -562,5 +562,29 @@ const show=()=>{
 document.addEventListener('input',show);document.addEventListener('change',show);setInterval(show,500);show();
 }
 </script>
+<style>
+#gal{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+#gal button{width:72px;height:72px;margin:0;padding:0;border:2px solid var(--line);background:var(--field)}
+#gal button.on{border-color:var(--a)}#gal img{width:100%;height:100%;object-fit:cover;display:block}
+#pimg{width:80px;height:80px;border-radius:14px}
+.profile{border-radius:18px}.banner{height:88px}
+</style>
+<script>
+{
+const gal=Object.assign(document.createElement('div'),{id:'gal'});
+$('image').closest('label').before(gal);
+let n=0;
+setInterval(()=>{
+  const names=Object.keys(arts);
+  if(names.length!==n){n=names.length;gal.replaceChildren(...names.map(k=>{
+    const b=Object.assign(document.createElement('button'),{type:'button',title:k});
+    b.append(Object.assign(document.createElement('img'),{src:arts[k],alt:k}));
+    b.onclick=()=>{$('image').value=k;preview();$('image').dispatchEvent(new Event('change',{bubbles:true}))};
+    return b;
+  }))}
+  [...gal.children].forEach(b=>b.classList.toggle('on',b.title===$('image').value.toLowerCase()));
+},400);
+}
+</script>
 </body>
 </html>
