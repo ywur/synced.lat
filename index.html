@@ -72,6 +72,9 @@ body:not([data-view=app]) :is(#bar,nav,.hero,main){display:none}
 <script>
 // Paste your Application ID between the quotes (it is public, not a secret).
 const CLIENT_ID='1588304760107438385';
+// Paste your Cloudflare Worker address here to keep the status on with this tab closed.
+const SERVER='';
+let raw=false;
 const API='https://discord.com/api/v10', REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
 const $=id=>document.getElementById(id), ids='type title line1 line2 link1 link2 image size max btn1 url1 btn2 url2 timer platform mins date restart itext ilink small stext'.split(' ');
 const read=()=>Object.fromEntries(ids.map(i=>[i,$(i).type==='checkbox'?$(i).checked:$(i).value.trim()]));
@@ -80,7 +83,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage['city_'+k])??d}catch{retur
 const store=(k,v)=>{try{localStorage['city_'+k]=JSON.stringify(v)}catch{}};
 const say=t=>{$('msg').textContent=t;$('gmsg').textContent=t};
 const days=d=>Math.round((new Date(d+'T00:00')-new Date().setHours(0,0,0,0))/864e5);
-const fill=s=>{const n=new Date(),parts=s.split('||'),t=parts[Math.floor(Date.now()/6e4)%parts.length].trim().replace(/\{(since|until):([\d-]+)\}/g,(m,k,d)=>{const v=days(d);return isNaN(v)?m:String(k==='since'?-v:v)});return t.replace(/\{time\}/g,n.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})).replace(/\{date\}/g,n.toLocaleDateString()).replace(/\{day\}/g,n.toLocaleDateString('en-US',{weekday:'long'}))};
+const fill=s=>{if(raw)return s;const n=new Date(),parts=s.split('||'),t=parts[Math.floor(Date.now()/6e4)%parts.length].trim().replace(/\{(since|until):([\d-]+)\}/g,(m,k,d)=>{const v=days(d);return isNaN(v)?m:String(k==='since'?-v:v)});return t.replace(/\{time\}/g,n.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})).replace(/\{date\}/g,n.toLocaleDateString()).replace(/\{day\}/g,n.toLocaleDateString('en-US',{weekday:'long'}))};
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const rand=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 
@@ -123,16 +126,24 @@ function build(c){
   if(b.length){a.buttons=b.map(x=>x[0].slice(0,32));a.metadata={button_urls:b.map(x=>x[1])}}
   return a;
 }
+async function server(path,extra){
+  let key=load('key',null);if(!key){key=rand();store('key',key)}
+  const a=load('auth',null);if(!a)throw Error('Authorize with Discord first.');
+  const r=await fetch(SERVER.replace(/\/$/,'')+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,refresh:a.refresh,...extra})});
+  const j=await r.json();if(!r.ok)throw Error(j.error||'Your server returned an error.');
+  if(a.refresh)store('auth',{server:true});
+}
 async function push(){
   const c=load('live',null);if(!c)return;
+  if(SERVER){raw=true;let activity;try{activity=build(c)}finally{raw=false}return server('/save',{activity,tz:Intl.DateTimeFormat().resolvedOptions().timeZone})}
   const body={activities:[build(c)]},old=load('session',null);
   let j;
   try{j=await api('/users/@me/headless-sessions',old?{...body,token:old}:body)}
   catch(e){if(!old||![400,404].includes(e.status))throw e;store('session',null);j=await api('/users/@me/headless-sessions',body)}
   store('session',j.token);
 }
-async function on(){try{say('Working…');const c=read();if(c.restart||!load('live',null))store('start',Date.now());store('live',c);await push();say('Status is on. Keep this tab open.')}catch(e){store('live',null);say(e.message)}}
-async function off(){try{store('live',null);const t=load('session',null);if(t)await api('/users/@me/headless-sessions/delete',{token:t});store('session',null);say('Status is off.')}catch(e){say(e.message)}}
+async function on(){try{say('Working…');const c=read();if(c.restart||!load('live',null))store('start',Date.now());store('live',c);await push();say(SERVER?'Status is on. You can close this tab.':'Status is on. Keep this tab open.')}catch(e){store('live',null);say(e.message)}}
+async function off(){try{store('live',null);if(SERVER){await server('/off');return say('Status is off.')}const t=load('session',null);if(t)await api('/users/@me/headless-sessions/delete',{token:t});store('session',null);say('Status is off.')}catch(e){say(e.message)}}
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>=60?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
 function pic(el,src){if(el.getAttribute('src')!==src)src?el.src=src:el.removeAttribute('src')}
 function preview(){const d=read(),p=d.platform==='desktop'?'':' on '+$('platform').selectedOptions[0].text;$('ptype').textContent=$('type').selectedOptions[0].text+p;$('ptitle').textContent=d.title||'synced.lat';$('p1').textContent=fill(d.line1);
@@ -146,14 +157,14 @@ if(a.mode==='turns'){const k=Object.keys(p);next=p[k[Math.floor(Date.now()/(a.ev
 if(a.mode==='plan'){const n=new Date().toTimeString().slice(0,5),in1=a.ta<=a.tb?n>=a.ta&&n<a.tb:n>=a.ta||n<a.tb;next=p[in1?a.pa:a.pb]}
 if(next&&JSON.stringify(next)!==JSON.stringify(live)){if(next.restart)store('start',Date.now());store('live',next);write(next);preview();return true}}
 function shown(){const a=load('auth',null);if(document.body.dataset.view!=='loading')document.body.dataset.view=a?'app':'gate';$('auth').textContent=a?'Log out':'Authorize with Discord';$('on').hidden=$('off').hidden=!a}
-$('auth').onclick=async()=>{if(!load('auth',null))return login();await off();store('auth',null);shown()};
+$('auth').onclick=async()=>{if(!load('auth',null))return login();await off();if(SERVER)await server('/forget').catch(e=>say(e.message));store('auth',null);shown()};
 $('go').onclick=()=>login().catch(e=>say(e.message));$('on').onclick=on;$('off').onclick=off;
 $('keep').onclick=()=>{const p=load('presets',{}),d=read(),k=d.title||'preset '+(Object.keys(p).length+1);p[k]=d;store('presets',p);list();say('Saved preset “'+k+'”.')};
 $('presets').onchange=e=>{const p=load('presets',{})[e.target.value];if(p){write(p);preview()}};
 $('f').oninput=preview;$('del').onclick=()=>{const p=load('presets',{});delete p[$('presets').value];store('presets',p);list()};
 {const a=load('auto',{});list();autos.forEach(i=>{if(a[i])$(i).value=a[i];$(i).onchange=()=>{store('auto',Object.fromEntries(autos.map(x=>[x,$(x).value])));if(auto())push().catch(e=>say(e.message))}})}
 setInterval(preview,1000);write(load('last',{}));list();preview();shown();
-setInterval(()=>{auto();push().catch(e=>say(e.message))},60000);
+setInterval(()=>{const changed=auto();if(!SERVER||changed)push().catch(e=>say(e.message))},60000);
 (async()=>{try{
   const q=new URLSearchParams(location.search),saved=JSON.parse(sessionStorage.city_pkce||'null');
   if(q.get('code')&&saved&&q.get('state')===saved.state){
