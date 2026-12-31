@@ -310,8 +310,8 @@ function build(c){
   const a={application_id:CLIENT_ID,platform:c.platform||'desktop',type:+c.type,name:c.title||'synced.lat',details:text(c.line1),state:text(c.line2)};
   if(a.details)a.details_url=link(c.link1);
   if(a.state)a.state_url=link(c.link2);
-  const s={large_image:art(c.image),large_text:text(c.itext),large_url:link(c.ilink),small_image:art(c.small),small_text:text(c.stext)};
-  if(s.large_image||s.small_image)a.assets=s;
+  const s={large_image:art(c.image),large_text:text(c.itext),large_url:link(c.ilink)};
+  if(s.large_image)a.assets=s;
   const t=times(c);if(t)a.timestamps=t;
   if(+c.size>0&&+c.max>=+c.size)a.party={id:'synced',size:[+c.size,+c.max]};
   const b=[[c.btn1,c.url1],[c.btn2,c.url2]].filter(x=>x[0]&&link(x[1]));
@@ -571,5 +571,10 @@ $('ximp').onchange=async e=>{try{const p=JSON.parse(await e.target.files[0].text
 })();
 </script>
 <style>#visibility,#rulesList,#addRule,#saved>.switch-row{display:none}</style>
+<script>
+$('sw').addEventListener('change',e=>{const m=+$('xoff').value;store('offAt',e.target.checked&&m>0?Date.now()+m*6e4:null)});
+$('f').addEventListener('change',()=>{if(load('live',null)){store('live',read());push().then(()=>say('Status updated.')).catch(e=>say(e.message))}});
+</script>
+<style>#on,#off,#psmall,#smallRow,.switch-row:has(#smallToggle){display:none!important}</style>
 </body>
 </html>
