@@ -138,7 +138,7 @@ setInterval(()=>push().catch(e=>say(e.message)),60000);
   if(q.get('code')&&saved&&q.get('state')===saved.state){
     history.replaceState(null,'',REDIRECT);sessionStorage.removeItem('city_pkce');
     try{await getToken({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIRECT,code_verifier:saved.verifier});shown();say('Connected. Set your status.')}catch(e){say(e.message==='Failed to fetch'?'Your browser could not reach Discord. Turn off ad blockers and try again.':e.message)}
-  }else if(q.get('code')){history.replaceState(null,'',REDIRECT);say('The login could not be matched. Click Authorize again in this same tab.')}else if(q.get('error')){history.replaceState(null,'',REDIRECT);say('Authorization was cancelled.')}else push().catch(e=>say(e.message));
+  }else if(q.get('code')){history.replaceState(null,'',REDIRECT);say('The login could not be matched. Click Authorize again in this same tab.')}else if(q.get('error')){const code=q.get('error'),why=q.get('error_description')||'';history.replaceState(null,'',REDIRECT);say('Discord did not authorize: '+code+(why?'. '+why:'')+(code==='invalid_scope'?'. Enable the Social SDK for this app, then try again.':code==='access_denied'?'. This usually means Cancel was chosen. Try again and press Authorize.':''))}else push().catch(e=>say(e.message));
 }finally{setTimeout(()=>{document.body.dataset.view=load('auth',null)?'app':'gate'},600)}})();
 $('vpc').onclick=()=>$('stage').className='';$('vph').onclick=()=>$('stage').className='phone';
 $('sw').onchange=e=>{if(!load('auth',null)){e.target.checked=false;return say('Authorize with Discord first.')}e.target.checked?on():off()};
