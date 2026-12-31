@@ -90,7 +90,7 @@ body:not([data-view=app]) :is(#bar,nav,.hero,main){display:none}
 <div id="loader"><div class="spin"></div></div>
 <div id="gate"><h1>synced.lat</h1><p>You need to authorize with Discord to use this site.</p><button id="go">Authorize with Discord</button><p id="gmsg" role="status"></p></div>
 <div id="bar"></div>
-<nav><b>synced.lat</b><a href="#text">Text</a><a href="#extras">Extras</a><a href="#saved">Presets</a><label style="margin:0"><input type="checkbox" id="sw">Live</label></nav>
+<nav><b>synced.lat</b><a href="#text">Text</a><a href="#pictures">Picture</a><a href="#extras">Timer</a><a href="#saved">Presets</a><label style="margin:0"><input type="checkbox" id="sw">Live</label></nav>
 <header class="hero"><h1>Your status, your way.</h1><p>Your words, your pictures, your buttons, right on your Discord profile.</p></header>
 <main>
 <div id="f">
@@ -510,49 +510,6 @@ $('addRule').onclick=()=>{
 };
 </script>
 <script>
-(()=>{const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const secs=[...document.querySelectorAll('section')];
-if(!calm&&'IntersectionObserver'in window){const io=new IntersectionObserver(es=>es.filter(e=>e.isIntersecting).forEach((e,i)=>{e.target.style.transitionDelay=i*90+'ms';e.target.classList.remove('wait');io.unobserve(e.target);setTimeout(()=>e.target.style.transitionDelay='',900)}),{threshold:.08});secs.forEach(s=>{s.classList.add('wait');io.observe(s)})}
-const links=[...document.querySelectorAll('nav a')];
-addEventListener('scroll',()=>{const max=document.documentElement.scrollHeight-innerHeight;document.getElementById('bar').style.transform=`scaleX(${max>0?scrollY/max:0})`;links.forEach(a=>a.classList.toggle('on',scrollY>60&&Math.abs(document.querySelector(a.hash).getBoundingClientRect().top-76)<120))},{passive:true});
-if(0)document.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b||calm)return;const r=b.getBoundingClientRect(),s=document.createElement('span');s.className='ripple';s.style.left=e.clientX-r.left+'px';s.style.top=e.clientY-r.top+'px';b.append(s);setTimeout(()=>s.remove(),600)});
-const pop=el=>{if(calm)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')};
-new MutationObserver(()=>pop(document.getElementById('msg'))).observe(document.getElementById('msg'),{childList:true});
-document.getElementById('type').addEventListener('change',()=>pop(document.getElementById('card')));
-const p=document.querySelector('.profile');if(!calm){p.onpointermove=e=>{const r=p.getBoundingClientRect();p.style.transform=`perspective(700px) rotateY(${((e.clientX-r.left)/r.width-.5)*8}deg) rotateX(${(.5-(e.clientY-r.top)/r.height)*8}deg)`};p.onpointerleave=()=>p.style.transform=''}
-})();
-</script>
-<script>
-(()=>{if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-const $=id=>document.getElementById(id),fine=matchMedia('(pointer: fine)').matches;
-const h1=document.querySelector('.hero h1');h1.innerHTML=h1.textContent.split(' ').map((w,i)=>`<span style="animation-delay:${i*90}ms">${w}</span>`).join(' ');
-const sub=document.querySelector('.hero p'),lines=['Your words, your pictures, your buttons.','Show the time, the date or the day.','Right on your Discord profile.'];
-let l=0;const t=document.createElement('span'),c=document.createElement('i');c.className='caret';sub.replaceChildren(t,c);
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{for(;;l=(l+1)%lines.length){for(const ch of lines[l]){const s=document.createElement('span');s.className='ch';s.textContent=ch;t.append(s);await sleep(48)}await sleep(1800);while(t.lastChild){const s=t.lastChild;s.classList.add('out');await sleep(24);s.remove()}await sleep(300)}})();
-['ptitle','p1','p2'].forEach(id=>{const el=$(id);let last=el.textContent;const mo=new MutationObserver(()=>{const now=el.textContent;if(now===last)return;let k=0;while(k<last.length&&last[k]===now[k])k++;last=now;mo.disconnect();const s=document.createElement('span');s.className='ch';s.textContent=now.slice(k);el.replaceChildren(now.slice(0,k),s);watch()}),watch=()=>mo.observe(el,{childList:true});watch()});
-document.querySelectorAll('input[maxlength]').forEach(i=>{const s=document.createElement('span');s.className='count';i.parentElement.prepend(s);const u=()=>s.textContent=i.value.length+'/'+i.maxLength;i.addEventListener('input',u);i.addEventListener('focus',u)});
-if(!fine)return;
-const cv=document.createElement('canvas');cv.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:99';document.body.append(cv);
-const g=cv.getContext('2d'),arrow=new Path2D('M0 0V18L4.5 14L7.5 20.5L10.8 19L7.8 12.8H13.5Z');
-let mx=0,my=0,px=0,py=0,seen=false,down=1,want=false;
-const size=()=>{cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)};size();addEventListener('resize',size);
-addEventListener('pointermove',e=>{mx=e.clientX;my=e.clientY;want=!e.target.closest('input:not([type=checkbox]),select');if(!seen){px=mx;py=my;seen=true}});
-addEventListener('pointerdown',()=>down=.82);addEventListener('pointerup',()=>down=1);
-document.documentElement.addEventListener('pointerleave',()=>want=false);
-const paint=(x,y,alpha)=>{g.save();g.translate(x,y);g.scale(down,down);g.globalAlpha=alpha;g.fillStyle='#fff';g.fill(arrow);if(alpha===1){g.strokeStyle='#000';g.lineWidth=1.2;g.stroke(arrow)}g.restore()};
-let hist=[];
-(function draw(now){requestAnimationFrame(draw);g.clearRect(0,0,innerWidth,innerHeight);hist.push({x:mx,y:my,t:now});hist=hist.filter(p=>now-p.t<=40);if(!seen||!want)return;
-for(let i=1;i<hist.length;i++){const a=hist[i-1],b=hist[i],n=Math.min(10,Math.floor(Math.hypot(b.x-a.x,b.y-a.y)/7));for(let k=0;k<n;k++){const age=(now-(a.t+(b.t-a.t)*k/n))/40;paint(a.x+(b.x-a.x)*k/n,a.y+(b.y-a.y)*k/n,Math.max(0,.3*(1-age)))}} 
-})(performance.now());
-let pos=scrollY,goal=scrollY,then=0,raf=0;
-const step=now=>{const k=1-Math.exp(-Math.min(50,now-then)/90);then=now;pos+=(goal-pos)*k;if(Math.abs(goal-pos)<.5)pos=goal;scrollTo({top:pos,behavior:'instant'});raf=pos===goal?0:requestAnimationFrame(step)};
-addEventListener('wheel',e=>{if(e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)||Math.abs(e.deltaY)<(e.deltaMode?1:50)||e.target.closest('select'))return;e.preventDefault();if(!raf)pos=goal=scrollY;goal=Math.max(0,Math.min(goal+e.deltaY*(e.deltaMode?40:1),document.documentElement.scrollHeight-innerHeight));if(!raf){then=performance.now();raf=requestAnimationFrame(step)}},{passive:false});
-addEventListener('pointerdown',()=>{cancelAnimationFrame(raf);raf=0});
-document.querySelectorAll('button').forEach(b=>{b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect();b.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.07}px,${(e.clientY-r.top-r.height/2)*.18}px)`});b.addEventListener('pointerleave',()=>b.style.transform='')});
-})();
-</script>
-<script>
 (()=>{
 const box=document.createElement('section');
 box.innerHTML=`<h2>Extras</h2>
@@ -576,5 +533,34 @@ $('sw').addEventListener('change',e=>{const m=+$('xoff').value;store('offAt',e.t
 $('f').addEventListener('change',()=>{if(load('live',null)){store('live',read());push().then(()=>say('Status updated.')).catch(e=>say(e.message))}});
 </script>
 <style>#on,#off,#psmall,#smallRow,.switch-row:has(#smallToggle){display:none!important}</style>
+<style>
+:root{--bg:#0c0c10;--panel:#14141a;--field:#1c1c24;--line:#282833}
+body{font-size:14px}.hero{padding-top:44px}.hero h1{font-size:clamp(28px,4vw,40px)}
+section{border-radius:20px;padding:24px 24px 12px}section:hover{border-color:var(--line)}
+h2{font-size:17px}input,select{border-radius:12px}button{border-radius:12px}button:hover{transform:none}
+nav{gap:20px}#bar,#pbadges{display:none!important}
+main>aside{position:sticky;top:76px}
+@media(max-width:800px){main>aside{position:static;order:-1}}
+</style>
+<script>
+{
+const lab=id=>$(id).closest('label');
+const tools=$('xtpl').closest('section');
+$('text').querySelector('h2').after(lab('xtpl'));
+$('restart').closest('label').before(lab('xoff'));
+$('count').before($('xexp'),lab('ximp'));
+tools.remove();
+const rm=Object.assign(document.createElement('button'),{type:'button',className:'alt',textContent:'Remove photo'});
+lab('image').after(rm);
+rm.onclick=()=>{$('image').value='';$('ilink').value='';preview();$('image').dispatchEvent(new Event('change',{bubbles:true}))};
+const show=()=>{
+  const t=$('timer').value,m=$('mode').value;
+  lab('mins').hidden=t!=='down';lab('date').hidden=t!=='since';
+  lab('every').hidden=m!=='turns';['pa','ta','pb','tb'].forEach(i=>lab(i).hidden=m!=='plan');
+  rm.hidden=!$('image').value;
+};
+document.addEventListener('input',show);document.addEventListener('change',show);setInterval(show,500);show();
+}
+</script>
 </body>
 </html>
