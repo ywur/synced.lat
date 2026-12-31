@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>city status</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>synced.lat</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#09090b;--panel:#111114;--field:#17171b;--line:#232329;--text:#f4f4f5;--mute:#92929d;--a:#8b7cf6;--ease:cubic-bezier(.2,.8,.2,1)}
@@ -57,7 +57,14 @@ html.fx input:not([type=checkbox]){cursor:text}html.fx select{cursor:pointer}
 @keyframes up{from{opacity:0;transform:translateY(20px);filter:blur(10px)}}
 #sw:checked{animation:none}input:focus,select:focus{box-shadow:none}.profile:hover{box-shadow:none}
 nav{backdrop-filter:none;background:#09090b}.banner{animation:none}
-</style></head><body><div id="bar"></div><nav><b>city status</b><a href="#text">Text</a><a href="#extras">Extras</a><a href="#saved">Presets</a><label style="margin:0"><input type="checkbox" id="sw">Live</label></nav><header class="hero"><h1>Your status, your way.</h1><p>Your words, your pictures, your buttons, right on your Discord profile.</p></header><main><div id="f"><section id="text"><h2>What it says</h2><div class="two"><label>Type<select id="type"><option value="0">Playing</option><option value="2">Listening to</option><option value="3">Watching</option><option value="5">Competing in</option></select></label><label>Title<input id="title" maxlength="128"></label><label>First line<input id="line1" maxlength="128" placeholder="try {time}"></label><label>Second line<input id="line2" maxlength="128" placeholder="{day} or {date}"></label><label>First line link<input id="link1" placeholder="https://"></label><label>Second line link<input id="link2" placeholder="https://"></label></div></section><section id="extras"><h2>Picture, timer and group</h2><label>Picture or GIF link<input id="image" placeholder="https://"></label><div class="two"><label>People in group<input id="size" type="number" min="0"></label><label>Group max<input id="max" type="number" min="0"></label></div><label><input id="timer" type="checkbox" checked>Show a timer</label></section><section><h2>Buttons</h2><div class="two"><label>Button 1 text<input id="btn1" maxlength="32"></label><label>Button 1 link<input id="url1" placeholder="https://"></label><label>Button 2 text<input id="btn2" maxlength="32"></label><label>Button 2 link<input id="url2" placeholder="https://"></label></div></section></div><aside><section><strong>Preview</strong><span class="views"><button class="alt" id="vpc">PC</button><button class="alt" id="vph">Phone</button></span><div id="stage"><div class="profile"><div class="banner"></div><div id="card"><img id="pimg" alt=""><div><div id="ptype"></div><strong id="ptitle"></strong><div id="p1"></div><div id="p2"></div></div></div></div></div><p id="msg" role="status"></p><div id="redir"><label>Add this exact address under OAuth2 → Redirects<input id="ruri" readonly></label><button class="alt" id="copy">Copy address</button></div><button id="auth">Authorize with Discord</button><button id="on">Save and show</button><button id="off" class="alt">Turn off</button></section><section id="saved"><h2>Presets</h2><label>Load one<select id="presets"></select></label><button id="keep" class="alt">Save current as preset</button></section></aside></main>
+#loader,#gate{display:none;min-height:100vh;place-content:center;justify-items:center;text-align:center;padding:24px}
+body[data-view=loading] #loader{display:grid}body[data-view=gate] #gate{display:grid}
+body:not([data-view=app]) :is(#bar,nav,.hero,main){display:none}
+#gate h1{margin:0;font-size:clamp(44px,10vw,88px);letter-spacing:-.045em;animation:up .7s var(--ease) both}
+#gate p{color:var(--mute);margin:8px 0 22px;animation:up .7s .1s var(--ease) both}#gate button{max-width:280px;animation:up .7s .2s var(--ease) both}
+.spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--a);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style></head><body data-view="loading"><div id="loader"><div class="spin"></div></div><div id="gate"><h1>synced.lat</h1><p>You need to authorize with Discord to use this site.</p><button id="go">Authorize with Discord</button><p id="gmsg" role="status"></p></div><div id="bar"></div><nav><b>synced.lat</b><a href="#text">Text</a><a href="#extras">Extras</a><a href="#saved">Presets</a><label style="margin:0"><input type="checkbox" id="sw">Live</label></nav><header class="hero"><h1>Your status, your way.</h1><p>Your words, your pictures, your buttons, right on your Discord profile.</p></header><main><div id="f"><section id="text"><h2>What it says</h2><div class="two"><label>Type<select id="type"><option value="0">Playing</option><option value="2">Listening to</option><option value="3">Watching</option><option value="5">Competing in</option></select></label><label>Title<input id="title" maxlength="128"></label><label>First line<input id="line1" maxlength="128" placeholder="try {time}"></label><label>Second line<input id="line2" maxlength="128" placeholder="{day} or {date}"></label><label>First line link<input id="link1" placeholder="https://"></label><label>Second line link<input id="link2" placeholder="https://"></label></div></section><section id="extras"><h2>Picture, timer and group</h2><label>Picture or GIF link<input id="image" placeholder="https://"></label><div class="two"><label>People in group<input id="size" type="number" min="0"></label><label>Group max<input id="max" type="number" min="0"></label></div><label><input id="timer" type="checkbox" checked>Show a timer</label></section><section><h2>Buttons</h2><div class="two"><label>Button 1 text<input id="btn1" maxlength="32"></label><label>Button 1 link<input id="url1" placeholder="https://"></label><label>Button 2 text<input id="btn2" maxlength="32"></label><label>Button 2 link<input id="url2" placeholder="https://"></label></div></section></div><aside><section><strong>Preview</strong><span class="views"><button class="alt" id="vpc">PC</button><button class="alt" id="vph">Phone</button></span><div id="stage"><div class="profile"><div class="banner"></div><div id="card"><img id="pimg" alt=""><div><div id="ptype"></div><strong id="ptitle"></strong><div id="p1"></div><div id="p2"></div></div></div></div></div><p id="msg" role="status"></p><button id="auth">Authorize with Discord</button><button id="on">Save and show</button><button id="off" class="alt">Turn off</button></section><section id="saved"><h2>Presets</h2><label>Load one<select id="presets"></select></label><button id="keep" class="alt">Save current as preset</button></section></aside></main>
 <script>
 // Paste your Application ID between the quotes (it is public, not a secret).
 const CLIENT_ID='1588304760107438385';
@@ -67,7 +74,7 @@ const read=()=>Object.fromEntries(ids.map(i=>[i,i==='timer'?$(i).checked:$(i).va
 const write=d=>ids.forEach(i=>{if(i in d)$(i)[i==='timer'?'checked':'value']=d[i]});
 const load=(k,d)=>{try{return JSON.parse(localStorage['city_'+k])??d}catch{return d}};
 const store=(k,v)=>{try{localStorage['city_'+k]=JSON.stringify(v)}catch{}};
-const say=t=>$('msg').textContent=t;
+const say=t=>{$('msg').textContent=t;$('gmsg').textContent=t};
 const fill=t=>{const n=new Date();return t.replace(/\{time\}/g,n.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})).replace(/\{date\}/g,n.toLocaleDateString()).replace(/\{day\}/g,n.toLocaleDateString('en-US',{weekday:'long'}))};
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const rand=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
@@ -82,7 +89,7 @@ async function login(){
 async function getToken(params){
   const r=await fetch(API+'/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,...params})});
   const j=await r.json();
-  if(!r.ok){if(params.grant_type==='refresh_token'){store('auth',null);shown()}throw Error('Discord login failed. Authorize again.')}
+  if(!r.ok){if(params.grant_type==='refresh_token'){store('auth',null);shown()}throw Error('Discord login failed: '+(j.error_description||j.error||j.message||r.status)+(j.error==='invalid_client'?'. Turn on Public Client in the Developer Portal, save, and try again.':'. Please authorize again.'))}
   store('auth',{access:j.access_token,refresh:j.refresh_token,ends:Date.now()+(j.expires_in-60)*1000});
 }
 async function api(path,body){
@@ -96,7 +103,7 @@ async function api(path,body){
 }
 function build(c){
   const text=v=>v.length>=2?fill(v).slice(0,128):undefined, link=v=>/^https?:\/\//.test(v)?v:undefined;
-  const a={application_id:CLIENT_ID,platform:'desktop',type:+c.type,name:c.title||'city status',details:text(c.line1),state:text(c.line2)};
+  const a={application_id:CLIENT_ID,platform:'desktop',type:+c.type,name:c.title||'synced.lat',details:text(c.line1),state:text(c.line2)};
   if(a.details)a.details_url=link(c.link1);
   if(a.state)a.state_url=link(c.link2);
   if(c.image)a.assets={large_image:c.image};
@@ -116,23 +123,23 @@ async function push(){
 }
 async function on(){try{say('Working…');store('start',Date.now());store('live',read());await push();say('Status is on. Keep this tab open.')}catch(e){store('live',null);say(e.message)}}
 async function off(){try{store('live',null);const t=load('session',null);if(t)await api('/users/@me/headless-sessions/delete',{token:t});store('session',null);say('Status is off.')}catch(e){say(e.message)}}
-function preview(){const d=read();$('ptype').textContent=$('type').selectedOptions[0].text;$('ptitle').textContent=d.title||'city status';$('p1').textContent=fill(d.line1);
+function preview(){const d=read();$('ptype').textContent=$('type').selectedOptions[0].text;$('ptitle').textContent=d.title||'synced.lat';$('p1').textContent=fill(d.line1);
 $('p2').textContent=fill(d.line2)+(+d.size>0?` (${d.size} of ${d.max})`:'');if($('pimg').getAttribute('src')!==d.image)d.image?$('pimg').src=d.image:$('pimg').removeAttribute('src');store('last',d)}
 function list(){$('presets').replaceChildren(new Option('Pick one',''),...Object.keys(load('presets',{})).map(k=>new Option(k,k)))}
-function shown(){const a=load('auth',null);$('redir').hidden=!!a;$('ruri').value=location.protocol==='file:'?'Open your GitHub Pages site to see it':REDIRECT;$('auth').textContent=a?'Log out':'Authorize with Discord';$('on').hidden=$('off').hidden=!a}
+function shown(){const a=load('auth',null);if(document.body.dataset.view!=='loading')document.body.dataset.view=a?'app':'gate';$('auth').textContent=a?'Log out':'Authorize with Discord';$('on').hidden=$('off').hidden=!a}
 $('auth').onclick=async()=>{if(!load('auth',null))return login();await off();store('auth',null);shown()};
-$('copy').onclick=()=>navigator.clipboard.writeText($('ruri').value).then(()=>say('Copied.'),()=>{$('ruri').select();say('Press Ctrl+C to copy.')});$('on').onclick=on;$('off').onclick=off;
+$('go').onclick=()=>login().catch(e=>say(e.message));$('on').onclick=on;$('off').onclick=off;
 $('keep').onclick=()=>{const p=load('presets',{}),d=read(),k=d.title||'preset '+(Object.keys(p).length+1);p[k]=d;store('presets',p);list();say('Saved preset “'+k+'”.')};
 $('presets').onchange=e=>{const p=load('presets',{})[e.target.value];if(p){write(p);preview()}};
 $('f').oninput=preview;write(load('last',{}));list();preview();shown();
 setInterval(()=>push().catch(e=>say(e.message)),60000);
-(async()=>{
+(async()=>{try{
   const q=new URLSearchParams(location.search),saved=JSON.parse(sessionStorage.city_pkce||'null');
   if(q.get('code')&&saved&&q.get('state')===saved.state){
     history.replaceState(null,'',REDIRECT);sessionStorage.removeItem('city_pkce');
-    try{await getToken({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIRECT,code_verifier:saved.verifier});shown();say('Connected. Set your status.')}catch(e){say(e.message)}
-  }else push().catch(e=>say(e.message));
-})();
+    try{await getToken({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIRECT,code_verifier:saved.verifier});shown();say('Connected. Set your status.')}catch(e){say(e.message==='Failed to fetch'?'Your browser could not reach Discord. Turn off ad blockers and try again.':e.message)}
+  }else if(q.get('code')){history.replaceState(null,'',REDIRECT);say('The login could not be matched. Click Authorize again in this same tab.')}else if(q.get('error')){history.replaceState(null,'',REDIRECT);say('Authorization was cancelled.')}else push().catch(e=>say(e.message));
+}finally{setTimeout(()=>{document.body.dataset.view=load('auth',null)?'app':'gate'},600)}})();
 $('vpc').onclick=()=>$('stage').className='';$('vph').onclick=()=>$('stage').className='phone';
 $('sw').onchange=e=>{if(!load('auth',null)){e.target.checked=false;return say('Authorize with Discord first.')}e.target.checked?on():off()};
 setInterval(()=>$('sw').checked=!!load('live',null),500);
