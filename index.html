@@ -586,5 +586,27 @@ setInterval(()=>{
 },400);
 }
 </script>
+<style>
+.hero{display:none}
+main{max-width:920px;padding-top:28px;grid-template-columns:320px minmax(0,1fr);gap:24px}
+main>aside{grid-column:1;grid-row:1}#f{grid-column:2;grid-row:1;min-width:0}
+#f section{margin:0;border:0}#f section.off{display:none}
+#tabs{display:flex;gap:4px;padding:4px;margin-bottom:14px;background:var(--panel);border-radius:14px}
+#tabs button{margin:0;padding:9px 4px;background:none;color:var(--mute);font-size:13px}
+#tabs button.on{background:var(--field);color:var(--text)}
+nav{padding-left:max(20px,calc(50% - 440px));padding-right:max(20px,calc(50% - 440px))}
+nav a{display:none}
+.two{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}main>aside,#f{grid-column:1;grid-row:auto}}
+</style>
+<script>
+{
+const tabs=Object.assign(document.createElement('div'),{id:'tabs'});
+const pages=[['text','Text'],['pictures','Picture'],['buttonsSection','Buttons'],['extras','Timer'],['saved','Presets']];
+const open=id=>pages.forEach(([p],i)=>{$(p).classList.toggle('off',p!==id);tabs.children[i].classList.toggle('on',p===id)});
+pages.forEach(([id,name])=>{const b=Object.assign(document.createElement('button'),{type:'button',textContent:name});b.onclick=()=>open(id);tabs.append(b)});
+$('f').prepend(tabs);open('text');
+}
+</script>
 </body>
 </html>
