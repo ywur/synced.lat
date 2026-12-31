@@ -128,15 +128,9 @@ body:not([data-view=app]) :is(#bar,nav,.hero,main){display:none}
     <h2>Pictures</h2>
     <div class="two">
       <div>
-        <label>Picture link<input id="image" placeholder="https://"></label>
-        <label>One-time setup: free key from <a href="https://api.imgbb.com/" target="_blank" rel="noopener" style="color:var(--a)">api.imgbb.com</a><input id="xkey" type="password" placeholder="paste it once, it is saved"></label>
-        <label>Upload picture</label>
-        <label class="upload" id="uploadBox">
-          <span>📤 upload</span>
-          <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
-        </label>
-        <p class="hint">png, jpg, gif or webp, uploaded pictures are public to anyone with the link</p>
-      </div>
+        <p class="hint">To use a png or jpg from your downloads: <a id="portal" target="_blank" rel="noopener" style="color:var(--a)">open your app's Art Assets</a>, add the image, save, and type its name here. New pictures can take a few minutes to work.</p>
+        <label>Picture name or link<input id="image" list="arts" placeholder="mypicture"></label><datalist id="arts"></datalist>
+        </div>
       <div>
         <label>Hover text<input id="itext" maxlength="128"></label>
         <label>Link when the picture is clicked<input id="ilink" maxlength="512" placeholder="https://"></label>
@@ -146,7 +140,7 @@ body:not([data-view=app]) :is(#bar,nav,.hero,main){display:none}
           <input id="smallToggle" type="checkbox">
         </div>
         <div id="smallRow" hidden>
-          <label>Small picture link<input id="small" placeholder="https://"></label>
+          <label>Small picture name or link<input id="small" list="arts"></label>
           <label>Small picture hover text<input id="stext" maxlength="128"></label>
         </div>
       </div>
@@ -310,12 +304,13 @@ function times(c){
   if(c.timer==='since'&&c.date)return {start:new Date(c.date+'T00:00').getTime()};
   return c.timer==='off'?null:{start:s}
 }
+const art=v=>/^https?:\/\//.test(v||'')?v:(v||'').toLowerCase()||undefined;
 function build(c){
   const text=v=>{v=fill(v||'');return v.length>=2?v.slice(0,128):undefined}, link=v=>/^https?:\/\//.test(v||'')?v:undefined;
   const a={application_id:CLIENT_ID,platform:c.platform||'desktop',type:+c.type,name:c.title||'synced.lat',details:text(c.line1),state:text(c.line2)};
   if(a.details)a.details_url=link(c.link1);
   if(a.state)a.state_url=link(c.link2);
-  const s={large_image:link(c.image),large_text:text(c.itext),large_url:link(c.ilink),small_image:link(c.small),small_text:text(c.stext)};
+  const s={large_image:art(c.image),large_text:text(c.itext),large_url:link(c.ilink),small_image:art(c.small),small_text:text(c.stext)};
   if(s.large_image||s.small_image)a.assets=s;
   const t=times(c);if(t)a.timestamps=t;
   if(+c.size>0&&+c.max>=+c.size)a.party={id:'synced',size:[+c.size,+c.max]};
@@ -366,14 +361,18 @@ function updateDotPreview(){
   if(!el)return;
   el.innerHTML=`<span class="pill"><span class="status-dot ${s}"></span>${s==='dnd'?'Do not disturb':s==='offline'?'Offline':s==='idle'?'Idle':'Online'}</span>`;
 }
+const arts={};
+const shownArt=v=>!v||/^(https?|data):/.test(v)?v:arts[v.toLowerCase()]||'';
+$('portal').href='https://discord.com/developers/applications/'+CLIENT_ID+'/rich-presence/assets';
+fetch(API+'/oauth2/applications/'+CLIENT_ID+'/assets').then(r=>r.ok?r.json():[]).then(l=>l.forEach(a=>{arts[a.name]='https://cdn.discordapp.com/app-assets/'+CLIENT_ID+'/'+a.id+'.png';$('arts').append(new Option(a.name))})).catch(()=>{});
 function preview(){
   const d=read(),p=d.platform==='desktop'?'':' on '+$('platform').selectedOptions[0].text;
   $('ptype').textContent=$('type').selectedOptions[0].text+p;
   $('ptitle').textContent=d.title||'synced.lat';
   $('p1').textContent=fill(d.line1);
   $('p2').textContent=fill(d.line2)+(+d.size>0?` (${d.size} of ${d.max})`:'');
-  pic($('pimg'),d.image);
-  pic($('psmall'),d.small);
+  pic($('pimg'),shownArt(d.image));
+  pic($('psmall'),shownArt(d.small));
   $('psmall').hidden=!d.small||!$('smallToggle').checked;
   const t=times(d),live=load('live',null);
   $('pt').textContent=!t?'':t.end?clock(live?t.end-Date.now():t.end-t.start)+' left':clock(live||d.timer==='since'?Date.now()-t.start:0);
@@ -557,30 +556,11 @@ document.querySelectorAll('button').forEach(b=>{b.addEventListener('pointermove'
 (()=>{
 const box=document.createElement('section');
 box.innerHTML=`<h2>Extras</h2>
-<label>Upload small picture<input id="xsmall" type="file" accept="image/*"></label>
 <label>Quick styles<select id="xtpl"><option value="">Pick one</option><option>Gaming</option><option>Sleeping</option><option>Studying</option><option>Music</option></select></label>
 <label>Turn off after (minutes)<input id="xoff" type="number" min="1" placeholder="never"></label>
 <button class="alt" id="xexp">Back up presets</button>
 <label>Restore presets<input id="ximp" type="file" accept=".json"></label>`;
 $('f').prepend(box);
-$('xkey').value=load('imgkey','');
-$('xkey').onchange=e=>store('imgkey',e.target.value.trim());
-async function upload(file,target){
-  const key=$('xkey').value.trim();
-  if(!key){$('xkey').focus();$('xkey').scrollIntoView({block:'center'});return alert('Paste your free imgbb key first (one time only), then choose the picture again.')}
-  say('Uploading picture…');
-  try{
-    const body=new FormData();body.append('image',file);
-    const r=await fetch('https://api.imgbb.com/1/upload?key='+encodeURIComponent(key),{method:'POST',body});
-    const j=await r.json();
-    if(!j.success)throw Error(j.error&&j.error.message||'Upload failed');
-    $(target).value=j.data.url;
-    if(target==='small'){$('smallToggle').checked=true;$('smallRow').hidden=false}
-    preview();say('Picture uploaded. Press "Save and show".');
-  }catch(e){say('Could not upload: '+e.message)}
-}
-$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)upload(f,'image')};
-$('xsmall').onchange=e=>e.target.files[0]&&upload(e.target.files[0],'small');
 const styles={Gaming:[0,'Gaming','In a match','since {time}'],Sleeping:[0,'Sleeping','Do not wake me','zzz'],Studying:[3,'Studying','Focus time','{day}'],Music:[2,'Music','Vibing','{time}']};
 $('xtpl').onchange=e=>{const t=styles[e.target.value];if(t){write({type:t[0],title:t[1],line1:t[2],line2:t[3]});preview()}};
 const arm=()=>{const m=+$('xoff').value;store('offAt',m>0?Date.now()+m*6e4:null)};
